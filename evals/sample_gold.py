@@ -1,6 +1,6 @@
 """Draw a random sample of signs to review as gold: dataset -> evals/samples/<name>.txt
 
-    python evals/sample_gold.py hf://datasets/lowlow25/eams_parquet --name sf_random_150 -n 150
+    python evals/sample_gold.py --name sf_random_150 -n 150
     python evals/sample_gold.py data/eams.parquet --name sf_random_150 --exclude data/labeled.jsonl
 
 Why random: the label app shows one sign per new pattern, so the signs you've reviewed so far
@@ -18,22 +18,15 @@ import argparse
 import json
 import random
 import re
+import sys
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from pipeline.signs import CATEGORIES, DATASET, sign_counts  # noqa: E402
 
 
 def norm(text):
     return re.sub(r"\s+", " ", str(text)).strip()
-
-
-def load(path, column, category_column=None, categories=None):
-    import pandas as pd
-    df = pd.read_csv(path) if str(path).endswith(".csv") else pd.read_parquet(path)
-    if column not in df.columns:
-        raise SystemExit(f"no column {column!r}; columns are {list(df.columns)}")
-    if categories:
-        df = df[df[category_column].isin(categories)]
-    texts = df[column].dropna().map(norm)
-    return texts[texts != ""].value_counts()        # unique text -> row count
 
 
 def reviewed(paths):
@@ -48,12 +41,12 @@ def reviewed(paths):
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
-    ap.add_argument("source", help="parquet/csv path or hf://datasets/... URL")
+    ap.add_argument("source", nargs="?", default=DATASET, help="parquet/csv path or hf://datasets/... URL")
     ap.add_argument("--name", required=True)
     ap.add_argument("-n", type=int, default=150)
     ap.add_argument("--column", default="legend")
     ap.add_argument("--category-column", default="sign_category")
-    ap.add_argument("--category", action="append", help="keep only these categories (repeatable)")
+    ap.add_argument("--category", action="append", help="categories to keep, repeatable, or 'all'")
     ap.add_argument("--exclude", action="append", default=[],
                     help="jsonl of signs already reviewed or in gold (repeatable)")
     ap.add_argument("--seed", type=int, default=0)
@@ -62,7 +55,7 @@ if __name__ == "__main__":
     out = Path(__file__).parent / "samples" / f"{a.name}.txt"
     if out.exists():
         raise SystemExit(f"{out} exists; samples are frozen. Use a new --name.")
-    counts = load(a.source, a.column, a.category_column, a.category)
+    counts = sign_counts(a.source, a.column, a.category or CATEGORIES, a.category_column)
     skip = reviewed(a.exclude)
     pool = sorted(t for t in counts.index if t not in skip)
     if len(pool) < a.n:

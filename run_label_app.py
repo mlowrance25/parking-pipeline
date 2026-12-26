@@ -1,8 +1,9 @@
 """Run the labeling app locally.
 
-    uv run run_label_app.py [signs file]
+    uv run run_label_app.py                  # parking signs from the Hugging Face dataset
+    uv run run_label_app.py my_signs.txt     # or a local file
 
-The signs file is plain text (one sign per line) or JSONL with a "sign" field.
+A local file is plain text (one sign per line) or JSONL with a "sign" field.
 """
 import argparse
 import json
@@ -12,12 +13,17 @@ from dotenv import load_dotenv
 
 from evals.suites import get_suite
 from pipeline import label_app
+from pipeline.signs import CATEGORIES, DATASET, sign_counts
 
 ROOT = Path(__file__).parent
 DATA = ROOT / "data"
 
 
-def read_signs(path):
+def read_signs(source, categories=None):
+    """A dataset (hf://... , .parquet, .csv) or a local .txt / .jsonl file."""
+    if source.startswith("hf://") or source.endswith((".parquet", ".csv")):
+        return list(sign_counts(source, categories=categories or CATEGORIES).index)
+    path = Path(source)
     lines = [l.strip() for l in path.read_text().splitlines() if l.strip()]
     if path.suffix == ".jsonl":
         return [json.loads(l)["sign"] for l in lines]
@@ -27,7 +33,9 @@ def read_signs(path):
 def main():
     load_dotenv(Path(__file__).parent / ".env")  # HF_TOKEN, LANGFUSE_*
     ap = argparse.ArgumentParser(description="Run the labeling app locally.")
-    ap.add_argument("signs", nargs="?", type=Path, default=DATA / "labeled.jsonl")
+    ap.add_argument("signs", nargs="?", default=DATASET, help="dataset path or local file")
+    ap.add_argument("--category", action="append",
+                    help=f"dataset category to keep, repeatable, or 'all' (default: {', '.join(CATEGORIES)})")
     ap.add_argument("--model", default="deepseek-ai/DeepSeek-V4.1-Flash")
     ap.add_argument("--source", default="review", choices=["review", "random_sample"],
                     help="recorded on items added to the eval suite")
@@ -35,11 +43,12 @@ def main():
     args = ap.parse_args()
 
     label_app.FEEDBACK_PATH = DATA / "feedback.jsonl"
-    # Export rewrites its file from this app's reviews only, so keep it off data/labeled.jsonl.
-    label_app.LABELED_PATH = DATA / "labeled_export.jsonl"
+    label_app.LABELED_PATH = DATA / "labeled.jsonl"      # output: Export merges into it
 
+    signs = read_signs(args.signs, args.category)
+    print(f"{len(signs)} unique signs from {args.signs}")
     label_app.build_app(
-        read_signs(args.signs), model_id=args.model, reviewer=args.reviewer,
+        signs, model_id=args.model, reviewer=args.reviewer,
         vocab_path=ROOT / "vocab" / "sf.json", tokens_path=ROOT / "config" / "tokens.json",
         resolutions_path=ROOT / "config" / "resolutions.jsonl",
         suite=get_suite("sf"), suite_source=args.source,

@@ -2,6 +2,7 @@
 
     python evals/run_experiment.py --model deepseek-ai/DeepSeek-V4.1-Flash               # suite sf, latest version
     python evals/run_experiment.py --model Qwen/Qwen3-235B-A22B --version 2 --limit 5     # smoke test
+    python evals/run_experiment.py --model qwen2.5:7b --base-url http://localhost:11434/v1 --concurrency 1
 
 The items come from a published suite version (evals/suites/<suite>/vN.jsonl). If that version
 was pushed to LangFuse, the run uses the LangFuse dataset so runs line up item by item;
@@ -79,7 +80,7 @@ def git_sha():
 
 
 def run(model, suite_name="sf", version="latest", caller=None, pipeline=True, limit=None,
-        concurrency=4, lf=None, use_dataset=True):
+        concurrency=4, lf=None, use_dataset=True, base_url=None):
     from langfuse import get_client
     lf = lf or get_client()
     suite = get_suite(suite_name)
@@ -87,12 +88,14 @@ def run(model, suite_name="sf", version="latest", caller=None, pipeline=True, li
     if v is None:
         raise SystemExit(f"suite {suite_name!r} has no published version; publish one first")
     entry = next(e for e in suite.manifest()["versions"] if e["version"] == v)
-    caller = caller or la.make_caller(model, own_trace=False, environment="eval")
+    caller = caller or la.make_caller(model, own_trace=False, environment="eval",
+                                      base_url=base_url)
     gold = f"{suite_name}/v{v}"
     meta = {"project": la.PROJECT, "task": "token_labeling", "task_family": la.TASK_FAMILY,
             "gold": gold, "suite_hash": entry["hash"], "model": model,
             "prompt_version": la.prompt_version(), "app_version": la.APP_VERSION,
-            "git_sha": git_sha(), "pipeline": str(pipeline)}
+            "git_sha": git_sha(), "pipeline": str(pipeline),
+            "base_url": base_url or "huggingface"}
     common = dict(
         run_name=f"{model.split('/')[-1]} · {meta['prompt_version']} · "
                  f"{datetime.now(timezone.utc):%Y-%m-%d %H:%M}",
@@ -135,9 +138,10 @@ if __name__ == "__main__":
     ap.add_argument("--raw", action="store_true", help="score the model's spans before app clean-up")
     ap.add_argument("--limit", type=int)
     ap.add_argument("--concurrency", type=int, default=4, help="parallel calls; keep low for HF rate limits")
+    ap.add_argument("--base-url", help="OpenAI-compatible server, e.g. http://localhost:11434/v1 for Ollama")
     a = ap.parse_args()
     _, rec = run(a.model, a.suite, a.version, pipeline=not a.raw, limit=a.limit,
-                 concurrency=a.concurrency, use_dataset=not a.local)
+                 concurrency=a.concurrency, use_dataset=not a.local, base_url=a.base_url)
     print(json.dumps({k: rec[k] for k in ("model", "gold", "data_source", "prompt_version", "n", "exact_rate",
                                          "span_precision", "span_recall", "abstain_rate",
                                          "parse_fail_rate", "tokens_per_item", "top_confusions")}, indent=1))

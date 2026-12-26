@@ -3,7 +3,7 @@
     "city": "San Francisco",
     "version": "sf-0.1",
     "note": "Meanings of city terms. Code reads this; it never guesses. null = seen but not defined yet.",
-    "revision": 7
+    "revision": 10
   },
   "RS": {
     "NPRK": {
@@ -58,5 +58,11 @@
   "UE": {
     "AUTHORIZED MUNI VEHICLES": null
   },
-  "C": {}
+  "C": {
+    "6 WHEEL": null,
+    "COMMERCIAL VEH": null
+  },
+  "HI": {
+    "INCLUDING HOLIDAY": null
+  }
 }

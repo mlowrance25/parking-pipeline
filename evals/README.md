@@ -19,7 +19,7 @@ below with `uv run`, and use `uv run --env-file .env` for anything that talks to
 **Random sample.** This is the representative part of the suite, so do it first:
 
 ```bash
-python evals/sample_gold.py hf://datasets/lowlow25/eams_parquet --name sf_random_150 -n 150 --exclude data/labeled.jsonl
+python evals/sample_gold.py --name sf_random_150 -n 150 --exclude data/labeled.jsonl
 ```
 
 ```python
@@ -60,6 +60,7 @@ Publishing writes `vN.jsonl` and pushes the LangFuse dataset `parking-pipeline/t
 python evals/run_experiment.py --model deepseek-ai/DeepSeek-V4.1-Flash --limit 5      # smoke test
 python evals/run_experiment.py --model deepseek-ai/DeepSeek-V4.1-Flash                # latest version
 python evals/run_experiment.py --model Qwen/Qwen3-235B-A22B --version 2
+python evals/run_experiment.py --model qwen2.5:7b --base-url http://localhost:11434/v1 --concurrency 1   # local (Ollama)
 ```
 
 If a version was pushed, runs use its LangFuse dataset, so runs line up sign by sign. Otherwise they use the local file. `--local` forces the file.

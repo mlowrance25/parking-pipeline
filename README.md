@@ -44,19 +44,21 @@ Needs [uv](https://docs.astral.sh/uv/) and a Hugging Face token (`hf auth login`
 `run_label_app.py` loads `.env`, which is gitignored.
 
 ```bash
-uv run run_label_app.py                 # relabels the signs in data/labeled.jsonl
-uv run run_label_app.py data/signs.txt  # your own signs, one per line
+uv run run_label_app.py                 # parking signs from the Hugging Face dataset
+uv run run_label_app.py my_signs.txt    # your own signs, one per line
 uv run run_label_app.py evals/samples/sf_random_150.txt --source random_sample --reviewer you
 ```
 
-Then open http://127.0.0.1:7860. Reviews are saved to `data/feedback.jsonl`; Export writes
-`data/labeled_export.jsonl`.
+Then open http://127.0.0.1:7860. Both of these are outputs: reviews are saved to
+`data/feedback.jsonl`, and Export merges into `data/labeled.jsonl`, keeping earlier labels for signs
+not in the current input.
 
 ### Arguments
 
 | Command | Argument | Default | Meaning |
 |---|---|---|---|
-| `run_label_app.py` | signs file (positional) | `data/labeled.jsonl` | `.txt` with one sign per line, or `.jsonl` with a `sign` field |
+| `run_label_app.py` | signs file (positional) | the pinned dataset | dataset path (`hf://`, `.parquet`, `.csv`), or a `.txt` / `.jsonl` file |
+| | `--category` | `PARKING`, `STREET CLEANING` | dataset categories to keep (repeatable, or `all`) |
 | | `--model` | `deepseek-ai/DeepSeek-V4.1-Flash` | Hugging Face model used for labeling |
 | | `--source` | `review` | recorded on items added to the eval suite (`review` or `random_sample`) |
 | | `--reviewer` | `unknown` | your name on saved reviews |
@@ -75,5 +77,5 @@ on a fresh checkout. `.idea/` is gitignored, so on another machine create them w
 
 | Name | Run | Script parameters | Working directory |
 |---|---|---|---|
-| `label_app` | script `run_label_app.py` | `data/labeled.jsonl` | project root |
+| `label_app` | script `run_label_app.py` | none | project root |
 | `decompose` | module `pipeline.decompose` | `data/labeled.jsonl --vocab vocab/sf.json --out output/decomposed_v2.jsonl --add-missing-vocab` | project root |

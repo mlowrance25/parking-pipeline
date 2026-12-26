@@ -477,7 +477,7 @@ TASK_FAMILY = "typed_spans"
 
 
 def make_caller(model_id, max_tokens=16000, task="token_labeling", own_trace=True,
-                environment=None):
+                environment=None, base_url=None):
     """Returns call(prompt) -> (text, meta). meta has call_id, trace_id, model_id,
     finish_reason, input_tokens, output_tokens.
 
@@ -485,7 +485,10 @@ def make_caller(model_id, max_tokens=16000, task="token_labeling", own_trace=Tru
     can hold all your apps and dashboards can filter by app. own_trace=False nests the
     generation under the trace already open (an eval experiment) instead of starting one."""
     from huggingface_hub import InferenceClient
-    client = InferenceClient(model=model_id)
+    if base_url:     # an OpenAI-compatible server, e.g. Ollama; the dummy key keeps HF_TOKEN off it
+        client, send = InferenceClient(base_url=base_url, api_key="local"), {"model": model_id}
+    else:
+        client, send = InferenceClient(model=model_id), {}
     lf = _langfuse()
     tags = [f"project:{PROJECT}", f"task:{task}", f"family:{TASK_FAMILY}"]
     trace_md = {"project": PROJECT, "task": task, "task_family": TASK_FAMILY,
@@ -493,7 +496,7 @@ def make_caller(model_id, max_tokens=16000, task="token_labeling", own_trace=Tru
 
     def _complete(prompt):
         r = client.chat_completion(messages=[{"role": "user", "content": prompt}],
-                                   temperature=0, max_tokens=max_tokens)
+                                   temperature=0, max_tokens=max_tokens, **send)
         ch = r.choices[0]
         if not ch.message.content:
             raise RuntimeError(f"LLM returned no text (finish_reason={ch.finish_reason!r})")
@@ -620,10 +623,16 @@ def load_jsonl(path):
         return []
     return [json.loads(l) for l in Path(path).read_text().splitlines() if l.strip()]
 
+def merge_labeled(path, rows, flagged=()):
+    """Exported rows plus earlier labels for signs this session didn't cover, so a different
+    input file never drops them. Flagged signs are removed."""
+    new = {r["sign"] for r in rows} | set(flagged)
+    return [r for r in load_jsonl(path) if r["sign"] not in new] + rows
+
 # --- app ---------------------------------------------------------------------------
 
-MODES = {"shadow": "Review everything (shadow: show what would auto-approve)",
-         "auto":   "Auto-approve eligible policies (audit a sample)"}
+MODES = {"shadow": "Review everything (shadow)",
+         "auto":   "Auto-approve (audit a sample)"}
 
 def build_app(texts, model_id=None, caller=None, trust_after=3, reviewer="unknown",
               threshold=0.80, min_tokens=30, min_accuracy=0.98, audit_rate=0.10,
@@ -807,20 +816,19 @@ def build_app(texts, model_id=None, caller=None, trust_after=3, reviewer="unknow
         return any(t == "?" for t, _ in rec_tokens)
 
     def stats():
-        fb, total = S["feedback"], len(texts)
+        """Counts cover only the signs in this run: feedback.jsonl also holds reviews of others."""
+        here, total = set(texts), len(texts)
+        fb = [f for f in S["feedback"] if f["sign"] in here]
         human = [f for f in fb if is_human(f)]
-        auto_llm = [f for f in fb if not is_human(f)]
-        n_tmpl = len(S["auto"])
-        labeled = len(fb) + n_tmpl
-        holds = sum(held(f["final"]) for f in fb) + sum(held(a["final"]) for a in S["auto"].values())
+        auto = [a for a in S["auto"].values() if a["sign"] in here]
+        unchecked = len(fb) - len(human) + len(auto)
+        holds = sum(held(f["final"]) for f in fb) + sum(held(a["final"]) for a in auto)
         flagged = sum(bool(f.get("flagged")) for f in fb)
         fixed = sum(f["corrected"] for f in human)
-        left = total - labeled
-        groups = len({pattern_key(t, S["shapes"]) for t in remaining()})
         reviewed = sum(1 for b in S["batch"] if b["status"])
-        line = (f"**Progress:** {labeled}/{total} labeled ({labeled / max(total, 1):.0%}) · "
-                f"{len(human)} by you · {n_tmpl} auto (pattern) · {len(auto_llm)} auto (confidence) · "
-                f"**{left} left in ~{groups} patterns**")
+        line = (f"**Reviewed by you: {len(human)} of {total} signs** · "
+                f"Auto-labeled, not checked: {unchecked} ({len(auto)} by pattern, "
+                f"{len(fb) - len(human)} by confidence) · Not labeled yet: {len(remaining())}")
         if holds:
             line += f" · ⏸ {holds} with holds"
         if flagged:
@@ -877,9 +885,9 @@ def build_app(texts, model_id=None, caller=None, trust_after=3, reviewer="unknow
         if item and item.get("shown_at") is None:
             item["shown_at"] = time.time()
         if not item:
-            return ([], "Click **Label new batch** to start.", stats(), S["pos"],
+            return ([], "**Next step:** label a batch of signs to review.", stats(), S["pos"],
                     templates_table(), strategy_table(), experiment_md())
-        head = f"### Policy {S['pos'] + 1} of {len(S['batch'])}"
+        head = f"### Policy {S['pos'] + 1} of {len(S['batch'])} in this batch"
         confs = [e[1] for e in item.get("evidence", []) if e[1] is not None]
         if confs:
             head += f"  ·  confidence {min(confs):.0%}"
@@ -1026,6 +1034,11 @@ def build_app(texts, model_id=None, caller=None, trust_after=3, reviewer="unknow
                 out.append(f"`{text}` holds {mt[1]} {mt[0]} values in one token")
         return out
 
+    def refuse(message):
+        """Say why nothing was saved. gr.Error would paint an "Error" badge over every panel."""
+        gr.Warning(message)
+        return view()
+
     def save(flag_note=None, add_to_suite=False):
         item = current()
         if not item:
@@ -1035,12 +1048,12 @@ def build_app(texts, model_id=None, caller=None, trust_after=3, reviewer="unknow
             if suite is None:
                 raise gr.Error("No eval suite configured (build_app(..., suite=Suite(...))).")
             if any(t == "?" for t, _ in item["tokens"]):
-                raise gr.Error("Resolve every ? before adding to the eval suite: gold answers can't be holds.")
+                return refuse("Not saved: a gold answer can't contain ?. Pick a type for each ? span, or use Save to keep the hold.")
         if flagged and not flag_note.strip():
-            raise gr.Error("Add a note saying what needs review.")
+            return refuse("Add a note saying what needs review.")
         for (typ, text), r in zip(item["tokens"], item["reasons"]):
             if typ == "?" and (not r or (r["reason"] == "other" and not r["detail"])):
-                raise gr.Error(f"`{text}` is ?: pick a reason (or 'other' with a detail).")
+                return refuse(f"`{text}` is ?: pick a reason (or 'other' with a detail).")
         vocab_changes = []
         if not flagged:                       # a flagged policy doesn't teach vocabulary either
             pending = []
@@ -1051,7 +1064,7 @@ def build_app(texts, model_id=None, caller=None, trust_after=3, reviewer="unknow
                 try:
                     meaning = parse_meaning(item.get("meanings", [None] * 99)[k])
                 except ValueError as e:
-                    raise gr.Error(f"Meaning for `{text}`: {e}")
+                    return refuse(f"Meaning for `{text}`: {e}")
                 pending.append((typ, key, meaning))
             for typ, key, meaning in pending:
                 table = S["vocab"].setdefault(typ, {})
@@ -1231,10 +1244,12 @@ def build_app(texts, model_id=None, caller=None, trust_after=3, reviewer="unknow
                          "status": "held" if held(a["final"]) else "complete",
                          "tokens": tok_rows(a["final"], a.get("reasons"), "template",
                                             [e[1] for e in a["evidence"]])})
+        covered = len(rows)
+        rows = merge_labeled(LABELED_PATH, rows, [f["sign"] for f in S["feedback"] if f.get("flagged")])
         LABELED_PATH.write_text("".join(json.dumps(r) + "\n" for r in rows))
         n_held = sum(r["status"] == "held" for r in rows)
         gr.Info(f"Wrote {len(rows)} policies to {LABELED_PATH}: {len(rows) - n_held} complete, "
-                f"{n_held} with holds; {len(texts) - len(rows)} still unlabeled.")
+                f"{n_held} with holds; {max(len(texts) - covered, 0)} still unlabeled.")
         return str(LABELED_PATH.resolve())
 
     def spot_check():
@@ -1244,17 +1259,18 @@ def build_app(texts, model_id=None, caller=None, trust_after=3, reviewer="unknow
 
     # --- layout ----------------------------------------------------------------------
     with gr.Blocks(title="Policy token labeling") as demo:
-        gr.Markdown("## Label policy tokens\nFix any wrong token type, then **Save**. If you're not "
-                    "sure, or a span combines several tokens, use **? (Hold)** and pick a reason. "
-                    f"A pattern approved {trust_after}× without corrections labels matching policies "
-                    "automatically.")
-        with gr.Row():
-            mode_radio = gr.Radio(list(MODES.values()), value=MODES["shadow"], label="Mode", scale=3)
-            n_box = gr.Number(value=10, precision=0, label="Patterns per batch", scale=1)
-            label_btn = gr.Button("Label new batch", variant="primary", scale=1)
+        gr.Markdown("## Label policy tokens\nFix wrong token types, then save. Use **? (Hold)** when "
+                    f"unsure. A pattern approved {trust_after}× without corrections labels matching "
+                    "policies automatically.")
+        with gr.Row(equal_height=True):
+            mode_radio = gr.Radio(list(MODES.values()), value=MODES["shadow"], label="Mode", scale=4,
+                                  min_width=300)
+            n_box = gr.Number(value=10, precision=0, label="Patterns per batch", scale=1, min_width=140)
         stats_md = gr.Markdown()
         head_md = gr.Markdown()
-        sign_view = gr.HighlightedText(label="Policy", show_legend=True, combine_adjacent=False)
+        label_btn = gr.Button("▶ Label new batch", variant="primary", size="lg")
+        with gr.Column(visible=False) as policy_col:
+            sign_view = gr.HighlightedText(label="Policy", show_legend=True, combine_adjacent=False)
         pos_state = gr.State(0)
         rev_state = gr.State(0)          # bumped when tokens change, to redraw the rows
 
@@ -1332,21 +1348,30 @@ def build_app(texts, model_id=None, caller=None, trust_after=3, reviewer="unknow
                 rdd.input(set_reason, rdd, None)
                 rdet.input(set_detail, rdet, None)
 
-        with gr.Row():
-            prev_btn = gr.Button("◀ Prev")
-            save_btn = gr.Button("Save ✓", variant="primary")
-            suite_btn = gr.Button("Save + add to eval suite", visible=suite is not None)
-            next_btn = gr.Button("Next ▶")
-        with gr.Row():
-            flag_note = gr.Textbox(label="Needs another look? Say why (kept, but won't teach "
-                                         "the LLM or patterns until resolved)", scale=4)
-            flag_btn = gr.Button("🚩 Flag for review", scale=1)
+        sample_review = suite is not None and suite_source == "random_sample"
+        with gr.Column(visible=False) as action_col:
+            with gr.Row():
+                prev_btn = gr.Button("◀ Prev", scale=1, min_width=60)
+                save_btn = gr.Button("Save ✓", variant="secondary" if sample_review else "primary", scale=2,
+                                     min_width=60)
+                suite_btn = gr.Button("Save + add to eval suite", visible=suite is not None, scale=2, min_width=60,
+                                      variant="primary" if sample_review else "secondary")
+                next_btn = gr.Button("Next ▶", scale=1, min_width=60)
+            with gr.Accordion("🚩 Flag for review", open=False):
+                with gr.Row(equal_height=True):
+                    flag_note = gr.Textbox(label="Why? (kept, but won't teach the LLM or patterns until "
+                                                 "resolved)", scale=4)
+                    flag_btn = gr.Button("🚩 Flag", scale=1)
 
-        with gr.Accordion("Auto-approval experiment", open=True):
+        with gr.Accordion("Export", open=False):
+            export_btn = gr.Button("Export labeled policies")
+            export_path = gr.Textbox(label="Exported to", interactive=False)
+
+        with gr.Accordion("Auto-approval experiment", open=False):
             exp_md = gr.Markdown()
             strat_df = gr.Dataframe(headers=["Strategy", "Labels", "Corrected", "Actual accuracy",
                                              "Stated confidence", "Auto-approve"], interactive=False)
-        with gr.Accordion("Recurring holds → suggested tokens", open=True):
+        with gr.Accordion("Recurring holds → suggested tokens", open=False):
             sug_md = gr.Markdown()
             with gr.Row():
                 sug_dd = gr.Dropdown(label="Recurring hold", choices=[], scale=3)
@@ -1394,11 +1419,18 @@ def build_app(texts, model_id=None, caller=None, trust_after=3, reviewer="unknow
             from evalkit.suite_app import suite_panel
             with gr.Accordion("Eval suite: review the draft and publish a version", open=False):
                 suite_ui = suite_panel(suite, langfuse_client=langfuse_client, user=reviewer)
-        with gr.Row():
-            export_btn = gr.Button("Export labeled policies")
-            export_path = gr.Textbox(label="Exported to", interactive=False)
 
         outs = [sign_view, head_md, stats_md, pos_state, tmpl_df, strat_df, exp_md]
+        # Review controls only show while a batch is loaded, and "Label new batch" is highlighted
+        # only when it is the next thing to do.
+        def next_step():
+            loaded = current() is not None
+            done = loaded and all(b["status"] for b in S["batch"])
+            text = ("✅ Batch done: label the next one" if done else
+                    "Skip to a new batch" if loaded else "▶ Label new batch")
+            return (gr.update(visible=loaded), gr.update(visible=loaded),
+                    gr.update(value=text, variant="secondary" if loaded and not done else "primary"))
+        head_md.change(next_step, None, [policy_col, action_col, label_btn])
         mode_radio.change(set_mode, mode_radio, stats_md)
         label_btn.click(label_batch, [n_box], outs)
         prev_btn.click(lambda: move(-1), None, outs)
