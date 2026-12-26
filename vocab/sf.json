@@ -1,0 +1,62 @@
+{
+  "_meta": {
+    "city": "San Francisco",
+    "version": "sf-0.1",
+    "note": "Meanings of city terms. Code reads this; it never guesses. null = seen but not defined yet.",
+    "revision": 7
+  },
+  "RS": {
+    "NPRK": {
+      "activity": "no parking"
+    },
+    "NO PARKING": {
+      "activity": "no parking"
+    },
+    "PRK": {
+      "activity": "parking"
+    },
+    "TANS": {
+      "activity": "no stopping",
+      "enforcement": "tow_away"
+    },
+    "PLO": {
+      "activity": "loading",
+      "user_class": "passenger",
+      "note": "passenger loading only (unconfirmed)"
+    },
+    "TOUR BUS PRK ONLY": {
+      "activity": "parking",
+      "user_class": "tour_bus"
+    },
+    "GENERAL LOADING": null,
+    "SCHOOL BUS LOADING": null,
+    "BUS STOP": null,
+    "GENERAL PRK": null,
+    "NO STOPPING": null,
+    "PARKING ONLY": null,
+    "ELECTRIC VEHICLE CHARGING": null,
+    "PARKING": null
+  },
+  "S": {
+    "TA (SYM)": {
+      "enforcement": "tow_away"
+    },
+    "(H/C SYM)": {
+      "user_class": "handicap"
+    },
+    "(45 RA)": null,
+    "(VA)": null,
+    "(LA)": null,
+    "(RA)": null,
+    "TANS": null
+  },
+  "E": {
+    "STCL": {
+      "event": "street cleaning"
+    }
+  },
+  "UE": {
+    "AUTHORIZED MUNI VEHICLES": null
+  },
+  "C": {}
+}

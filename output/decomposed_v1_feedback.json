@@ -1,0 +1,36 @@
+[
+  {
+    "sign": "4 HR PRK 7AM-6PM EXC SUN",
+    "label_source": "human",
+    "status": "decomposed",
+    "holds": [],
+    "tokens": [
+      {"type": "MT", "text": "4 HR", "label_strategy": "human", "label_confidence": 1.0, "value": {"minutes": 240}, "value_source": "parser","reviewed_value" : {"max_stay_minutes" :  240}},
+      {"type": "RS", "text": "PRK", "label_strategy": "human", "label_confidence": 1.0, "value": {"activity": "parking"}, "value_source": "vocab"},
+      {"type": "TI", "text": "7AM-6PM", "label_strategy": "human", "label_confidence": 1.0, "value": {"start": "07:00", "end": "18:00"}, "value_source": "parser", "reviewed_value": {"start_time": "07:00", "end_time": "18:00"}},
+      {"type": "DE", "text": "EXC SUN", "label_strategy": "human", "label_confidence": 1.0, "value": {"except_days": ["sun"], "except_holidays": false}, "value_source": "parser","review_value": {"day_of_week": [ "mon", "tue", "wed", "thu", "fri", "sat"]}}
+    ],
+    "decomposer_version": "decompose 0.1",
+    "vocab_version": "sf-0.1"
+  },
+  {
+    "sign": "TA (SYM) PLO 7:30AM-9:30AM/2PM-6PM MON-FRIDAY (5 MIN)",
+    "label_source": "human", "status": "decomposed", "holds": [],
+    "tokens": [
+      {"type": "S", "text": "TA (SYM)", "label_strategy": "human", "label_confidence": 1.0, "value": {"enforcement": "tow_away"}, "value_source": "vocab"},
+      {"type": "RS", "text": "PLO", "label_strategy": "human", "label_confidence": 1.0, "value": {"activity": "loading", "user_class": "passenger", "note": "passenger loading only (unconfirmed)"}, "value_source": "vocab"},
+      {"type": "TI", "text": "7:30AM-9:30AM", "label_strategy": "human", "label_confidence": 1.0, "value": {"start": "07:30", "end": "09:30"}, "review_value": {"start_time": "14:00", "end_time": "18:00"},"value_source": "parser"},
+      {"type": "TI", "text": "2PM-6PM", "label_strategy": "human", "label_confidence": 1.0, "value": {"start": "14:00", "end": "18:00"}, "review_value": {"start_time": "14:00", "end_time": "18:00"},"value_source": "parser"},
+      {"type": "DI", "text": "MON-FRIDAY", "label_strategy": "human", "label_confidence": 1.0, "value": {"days": ["mon", "tue", "wed", "thu", "fri"]}, "review_value": {"day_of_week": ["mon", "tue", "wed", "thu", "fri"]},"value_source": "parser"},
+      {"type": "MT", "text": "5 MIN", "label_strategy": "human", "label_confidence": 1.0, "value": {"minutes": 5}, "review_value": {"max_stay_minutes": 5},"value_source": "parser"}], "decomposer_version": "decompose 0.1", "vocab_version": "sf-0.1"
+  },
+  {
+    "sign": "NPRK VEH OVER 6 FT HIGH",
+    "notes": "May want to combine these policies to one policy",
+    "label_source": "human", "status": "decomposed", "holds": [],
+    "tokens": [
+      {"type": "RS", "text": "NPRK", "label_strategy": "human", "label_confidence": 1.0, "value": {"activity": "no parking"}, "value_source": "vocab"},
+      {"type": "C", "text": "VEH OVER 6 FT HIGH", "label_strategy": "human", "label_confidence": 1.0, "value": {"height_over_ft": 6.0}, "value_source": "parser+vocab"}], "decomposer_version": "decompose 0.1", "vocab_version": "sf-0.1"}
+
+
+]

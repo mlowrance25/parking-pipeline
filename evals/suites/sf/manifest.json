@@ -1,0 +1,22 @@
+{
+ "suite": "sf",
+ "project": "parking-pipeline",
+ "task": "token_labeling",
+ "versions": [
+  {
+   "version": 1,
+   "hash": "8421996ba9",
+   "n": 32,
+   "composition": {
+    "review": 32
+   },
+   "added": 32,
+   "removed": 0,
+   "changed": 0,
+   "notes": "Imported sf_v1: 32 human-reviewed signs from normal review (pattern-biased; too small to choose a model).",
+   "published_by": "migration",
+   "published_at": "2026-12-25T20:00:09+00:00",
+   "dataset": null
+  }
+ ]
+}
